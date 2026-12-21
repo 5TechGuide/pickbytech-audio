@@ -1,0 +1,60 @@
+name: Generate PickByTech Article Audio (Neural TTS)
+
+on:
+  schedule:
+    - cron: '*/30 * * * *'
+  workflow_dispatch:
+    inputs:
+      max_new:
+        description: 'Max new MP3s to build this run'
+        required: false
+        default: '15'
+      slug:
+        description: 'Optional single slug to rebuild'
+        required: false
+        default: ''
+
+permissions:
+  contents: write
+
+concurrency:
+  group: pickbytech-audio-build
+  cancel-in-progress: false
+
+jobs:
+  build-audio:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Install edge-tts and verify ffmpeg
+        run: |
+          pip install --no-cache-dir edge-tts
+          ffmpeg -version | head -n 1
+
+      - name: Generate missing or updated article MP3s
+        run: |
+          ARGS="--out-dir audio --max-new ${{ inputs.max_new || '15' }}"
+          if [ -n "${{ inputs.slug }}" ]; then
+            ARGS="$ARGS --slug ${{ inputs.slug }}"
+          fi
+          python3 scripts/generate_audio.py $ARGS
+
+      - name: Commit & push updated audio catalog
+        run: |
+          git config user.name "PickByTech Audio Bot"
+          git config user.email "actions@users.noreply.github.com"
+          git add audio/
+          if ! git diff --cached --quiet; then
+            git commit -m "Update Neural MP3 audio catalog"
+            git pull --rebase --autostash origin main
+            git push
+          else
+            echo "No new articles to synthesize."
+          fi
